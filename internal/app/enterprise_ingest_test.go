@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -215,5 +216,50 @@ func TestLiveSep6IngestLandsInSQLite(t *testing.T) {
 	}
 	if carA.LastOilMiles == nil || *carA.LastOilMiles != 119800 {
 		t.Fatalf("re-ingest moved last oil: %+v", carA.LastOilMiles)
+	}
+}
+
+func TestSyncEnterpriseZeroOdoOilRODoesNotWipeLastOil(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "zero-odo-oil.sqlite")
+	st, err := store.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	a := &App{Cfg: config.Config{SQLitePath: dbPath}, Store: st}
+
+	if err := a.SyncEnterprise(ctx,
+		testdata("enterprise", "fleetsummary.csv"),
+		"",
+		testdata("enterprise", "maintenance.csv"),
+		"",
+	); err != nil {
+		t.Fatal(err)
+	}
+	car, err := st.CarByEFleets(ctx, "27TESTA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if car.LastOilMiles == nil || *car.LastOilMiles != 100500 {
+		t.Fatalf("setup last oil %+v", car.LastOilMiles)
+	}
+
+	shop := filepath.Join(t.TempDir(), "zero-odo-oil.csv")
+	csv := `RO Created Date,RO Completed Date,RO Status*,RO ID,Vehicle,Driver,VIN,License Num,Customer Vehicle ID,Maint Cost Code,Year,Make,Model,Odometer,RO Item ID,Service Desc,Qty,$/Unit,Parts,Labor,Subtotal,Savings,Total Price,Shop Name,Shop City,Shop State
+09/01/2026,09/01/2026,Work Completed,92400999,27TESTA,VA Driver,VINTESTA,ABC123,VA19,VA19,2024,Subaru,Impreza,0.0,1,Engine Oil & Filter Change,1.0,0.00,0.00,0.00,0.00,0.00,0.00,Firestone Complete Auto Care,Town,Virginia
+`
+	if err := os.WriteFile(shop, []byte(csv), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SyncEnterprise(ctx, "", "", shop, ""); err != nil {
+		t.Fatal(err)
+	}
+	car, err = st.CarByEFleets(ctx, "27TESTA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if car.LastOilMiles == nil || *car.LastOilMiles != 100500 {
+		t.Fatalf("later 0.0-odo oil RO wiped last oil: %+v", car.LastOilMiles)
 	}
 }

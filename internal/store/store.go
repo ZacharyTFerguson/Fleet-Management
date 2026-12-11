@@ -219,7 +219,7 @@ func (s *Store) reconcileLastOilTx(ctx context.Context, tx *sql.Tx, efleetsID st
 	var miles int
 	var day string
 	err := tx.QueryRowContext(ctx, s.pg(`SELECT miles, CAST(date AS TEXT) FROM oil_changes
-		WHERE efleets_id=? ORDER BY date DESC, miles DESC LIMIT 1`), efleetsID).Scan(&miles, &day)
+		WHERE efleets_id=? AND miles > 0 ORDER BY date DESC, miles DESC LIMIT 1`), efleetsID).Scan(&miles, &day)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -757,6 +757,11 @@ func openHolds(ctx context.Context, q rowsQueryer) ([]model.HoldEvent, error) {
 func (s *Store) InsertOilChange(ctx context.Context, o model.OilChange) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if o.Miles <= 0 {
+		// Match oil-done --miles. A 0-mile audit row would still win
+		// reconcileLastOilTx (latest date) and wipe a real last oil.
+		return nil
+	}
 	if _, err := s.exec(ctx, `INSERT INTO oil_changes (efleets_id, miles, date, location, source) VALUES (?,?,?,?,?)`,
 		o.EFleetsID, o.Miles, o.Date.Format("2006-01-02"), o.Location, o.Source); err != nil {
 		return err

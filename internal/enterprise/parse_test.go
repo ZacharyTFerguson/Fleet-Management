@@ -83,6 +83,23 @@ func TestParseShopROOilSeedAndNotOilPan(t *testing.T) {
 	}
 }
 
+func TestParseShopROsSkipsZeroOdometerOilSeed(t *testing.T) {
+	csv := `RO Created Date,RO Completed Date,RO Status*,RO ID,Vehicle,Driver,VIN,License Num,Customer Vehicle ID,Maint Cost Code,Year,Make,Model,Odometer,RO Item ID,Service Desc,Qty,$/Unit,Parts,Labor,Subtotal,Savings,Total Price,Shop Name,Shop City,Shop State
+06/10/2026,06/10/2026,Work Completed,92400001,27TESTA,VA Driver,VINTESTA,ABC123,VA19,VA19,2024,Subaru,Impreza,100500.0,1,Full Synthetic Lube Oil Filter,1.0,0.00,0.00,0.00,0.00,0.00,0.00,Valvoline Instant Oil Change,Town,Virginia
+09/01/2026,09/01/2026,Work Completed,92400099,27TESTA,VA Driver,VINTESTA,ABC123,VA19,VA19,2024,Subaru,Impreza,0.0,1,Engine Oil & Filter Change,1.0,0.00,0.00,0.00,0.00,0.00,0.00,Firestone Complete Auto Care,Town,Virginia
+`
+	_, _, oils, err := ParseShopROs(strings.NewReader(csv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(oils) != 1 {
+		t.Fatalf("zero-odo oil line must not seed last oil, got %d rows: %+v", len(oils), oils)
+	}
+	if oils[0].EFleetsID != "27TESTA" || oils[0].Miles != 100500 {
+		t.Fatalf("want the real 100500 oil RO, got %+v", oils[0])
+	}
+}
+
 func TestOpaquePDIID(t *testing.T) {
 	f, err := os.Open(testdata(t, "enterprise", "fleetsummary.csv"))
 	if err != nil {

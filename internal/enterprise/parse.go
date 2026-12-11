@@ -173,7 +173,11 @@ func ParseShopROs(r io.Reader) ([]model.ShopRO, []model.MaintenanceLocation, []m
 			lid := stableID("ml", shop)
 			locs[lid] = model.MaintenanceLocation{ID: lid, Name: shop}
 		}
-		if oil.IsOilChangeService(desc) && roid != "" && !at.IsZero() {
+		// oil-done already refuses miles <= 0. A shop line with Odometer 0.0
+		// (shop forgot to record) must not seed last oil: InsertOilChange is
+		// forward-only, so a later 0-mile RO would permanently replace a real
+		// last_oil_miles with 0.
+		if oil.IsOilChangeService(desc) && roid != "" && !at.IsZero() && odo > 0 {
 			oilByRO[key] = model.OilChange{
 				EFleetsID: id,
 				Miles:     odo,

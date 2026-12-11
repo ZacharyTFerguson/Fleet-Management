@@ -108,6 +108,69 @@ func TestInsertOilChangeAdvancesLastOilNotLastReading(t *testing.T) {
 	}
 }
 
+func TestInsertOilChangeIgnoresZeroMiles(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "oil-zero.sqlite")
+	s, err := Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	if err := s.UpsertCar(ctx, model.Car{EFleetsID: "27TESTA", Nickname: "VA19"}); err != nil {
+		t.Fatal(err)
+	}
+	good := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
+	if err := s.InsertOilChange(ctx, model.OilChange{EFleetsID: "27TESTA", Miles: 179598, Date: good, Location: "Valvoline", Source: "shop_ro"}); err != nil {
+		t.Fatal(err)
+	}
+	laterZero := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	if err := s.InsertOilChange(ctx, model.OilChange{EFleetsID: "27TESTA", Miles: 0, Date: laterZero, Location: "Firestone", Source: "shop_ro"}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.CarByEFleets(ctx, "27TESTA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.LastOilMiles == nil || *c.LastOilMiles != 179598 {
+		t.Fatalf("zero-mile later RO must not replace last oil, got %+v", c.LastOilMiles)
+	}
+	rows, err := s.ListOilChanges(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Miles != 179598 {
+		t.Fatalf("zero-mile RO must not be stored, got %+v", rows)
+	}
+}
+
+func TestReconcileLastOilIgnoresZeroMileRow(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "oil-zero-reconcile.sqlite")
+	s, err := Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	older := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
+	laterZero := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	if err := s.InsertOilChangeRow(ctx, model.OilChange{EFleetsID: "27TESTA", Miles: 179598, Date: older, Location: "Valvoline", Source: "shop_ro"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertOilChangeRow(ctx, model.OilChange{EFleetsID: "27TESTA", Miles: 0, Date: laterZero, Location: "Firestone", Source: "shop_ro"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertCar(ctx, model.Car{EFleetsID: "27TESTA", Nickname: "VA19"}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.CarByEFleets(ctx, "27TESTA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.LastOilMiles == nil || *c.LastOilMiles != 179598 {
+		t.Fatalf("roster reconcile must skip 0-mile latest row, got %+v", c.LastOilMiles)
+	}
+}
+
 func TestUpsertCarReconcilesOilChangeImportedBeforeRoster(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "oil-before-roster.sqlite")
 	s, err := Open("sqlite", p)

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"oilchange/internal/store"
@@ -156,12 +157,22 @@ func CopyDurable(ctx context.Context, src, dest *store.Store) (BackupCounts, err
 	if err != nil {
 		return c, fmt.Errorf("list holds: %w", err)
 	}
+	// Closed first so a same-second close+open pair ends dest.open=true.
+	sort.SliceStable(holds, func(i, j int) bool {
+		if holds[i].Open != holds[j].Open {
+			return !holds[i].Open && holds[j].Open
+		}
+		return holds[i].At.Before(holds[j].At)
+	})
 	for _, h := range holds {
 		ok, err := dest.HasHoldEvent(ctx, h)
 		if err != nil {
 			return c, fmt.Errorf("has hold %s: %w", h.EFleetsID, err)
 		}
 		if ok {
+			if err := dest.UpdateHoldEvent(ctx, h); err != nil {
+				return c, fmt.Errorf("update hold %s: %w", h.EFleetsID, err)
+			}
 			continue
 		}
 		if err := dest.InsertHoldEvent(ctx, h); err != nil {

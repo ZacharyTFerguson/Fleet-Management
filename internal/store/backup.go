@@ -218,11 +218,20 @@ func (s *Store) ListHoldEvents(ctx context.Context) ([]model.HoldEvent, error) {
 }
 
 // HasHoldEvent is true when a matching event already exists (backup idempotency).
+// Identity is (efleets_id, reason, at). sqlite flips `open` in place, so matching
+// on open would insert a closed twin and leave dest's original open row forever.
 func (s *Store) HasHoldEvent(ctx context.Context, h model.HoldEvent) (bool, error) {
 	var n int
-	err := s.queryRow(ctx, `SELECT COUNT(*) FROM hold_events WHERE efleets_id=? AND reason=? AND at=? AND open=?`,
-		h.EFleetsID, h.Reason, h.At.UTC().Format(time.RFC3339), h.Open).Scan(&n)
+	err := s.queryRow(ctx, `SELECT COUNT(*) FROM hold_events WHERE efleets_id=? AND reason=? AND at=?`,
+		h.EFleetsID, h.Reason, h.At.UTC().Format(time.RFC3339)).Scan(&n)
 	return n > 0, err
+}
+
+// UpdateHoldEvent copies open/detail onto existing HOLD rows. It does not change cars.hold_reason.
+func (s *Store) UpdateHoldEvent(ctx context.Context, h model.HoldEvent) error {
+	_, err := s.exec(ctx, `UPDATE hold_events SET open=?, detail=? WHERE efleets_id=? AND reason=? AND at=?`,
+		h.Open, h.Detail, h.EFleetsID, h.Reason, h.At.UTC().Format(time.RFC3339))
+	return err
 }
 
 // InsertHoldEvent copies a HOLD row as-is. It does not change cars.hold_reason.

@@ -157,6 +157,115 @@ func TestCopyDurableSQLiteToSQLite(t *testing.T) {
 	}
 }
 
+// sqlite flips hold_events.open in place (WriteLastReading / SetHold / ClearHolds).
+// CopyDurable used to treat (efleets_id, reason, at, open) as an append-only key, so a
+// later backup inserted a closed twin and left dest's original open=true row forever.
+// Restore / oilchange holds / sync holds[] then disagree with cars.hold_reason.
+func TestCopyDurableClosesHoldWhenSourceClears(t *testing.T) {
+	ctx := context.Background()
+	src, dest := openCopyPair(t)
+	defer src.Close()
+	defer dest.Close()
+
+	if err := src.UpsertCar(ctx, model.Car{EFleetsID: "27TESTA", Nickname: "VA19", IntervalMiles: 5000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.SetHold(ctx, "27TESTA", model.HoldNoDevice, "no live factory_id"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CopyDurable(ctx, src, dest); err != nil {
+		t.Fatal(err)
+	}
+	open, err := dest.OpenHolds(ctx)
+	if err != nil || len(open) != 1 {
+		t.Fatalf("first backup open holds=%d err=%v", len(open), err)
+	}
+
+	at := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	if err := src.WriteLastReading(ctx, "27TESTA", 100010, at, model.SourceFuelDetails); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CopyDurable(ctx, src, dest); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := dest.CarByEFleets(ctx, "27TESTA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.HoldReason != nil {
+		t.Fatalf("cars.hold_reason should clear on dest, got %q", *got.HoldReason)
+	}
+	open, err = dest.OpenHolds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 0 {
+		t.Fatalf("dest still has phantom open HOLD after source cleared: %+v", open)
+	}
+	all, err := dest.ListHoldEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range all {
+		if h.Open {
+			t.Fatalf("dest hold_events still open: %+v", all)
+		}
+	}
+}
+
+// SetHold closes the prior reason on sqlite. Dest must not keep the old open row.
+func TestCopyDurableSupersedeHoldClosesPriorReason(t *testing.T) {
+	ctx := context.Background()
+	src, dest := openCopyPair(t)
+	defer src.Close()
+	defer dest.Close()
+
+	if err := src.UpsertCar(ctx, model.Car{EFleetsID: "27TESTA", Nickname: "VA19"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.SetHold(ctx, "27TESTA", model.HoldNoDriveStop, "no drive-stop miles"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CopyDurable(ctx, src, dest); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.SetHold(ctx, "27TESTA", model.HoldNoDevice, "no live factory_id"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CopyDurable(ctx, src, dest); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := dest.CarByEFleets(ctx, "27TESTA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.HoldReason == nil || *got.HoldReason != model.HoldNoDevice {
+		t.Fatalf("hold_reason %+v", got.HoldReason)
+	}
+	open, err := dest.OpenHolds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 1 || open[0].Reason != model.HoldNoDevice {
+		t.Fatalf("want only current HOLD open on dest, got %+v", open)
+	}
+}
+
+func openCopyPair(t *testing.T) (*store.Store, *store.Store) {
+	t.Helper()
+	src, err := store.Open("sqlite", filepath.Join(t.TempDir(), "src.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, err := store.Open("sqlite", filepath.Join(t.TempDir(), "dest.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src, dest
+}
+
 func TestBackupNeonIntegration(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {

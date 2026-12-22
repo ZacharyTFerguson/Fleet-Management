@@ -290,11 +290,22 @@ func (a *App) ApplyDeviceInformation(ctx context.Context, path string) (ApplyDev
 	if len(live) == 0 {
 		return out, fmt.Errorf("saved OneStep device information %s: no factory_id rows (imei / factory_id required; display_name is not a join)", path)
 	}
-	for _, d := range live {
+	for i, d := range live {
 		d.LinkedCarEFleetsID = nil
+		// Device Information JSON has imei/vin, not active/dead. A status-less
+		// upsert must not resurrect a retired box still linked after a swap —
+		// leftover drive-stop miles would inflate Last Reading or HOLD the car.
+		if old, err := a.Store.GetDevice(ctx, d.FactoryID); err != nil {
+			return out, err
+		} else if old != nil {
+			d.Dead = old.Dead
+			d.Active = old.Active
+			d.RetiredAt = old.RetiredAt
+		}
 		if err := a.Store.UpsertDevice(ctx, d); err != nil {
 			return out, err
 		}
+		live[i] = d
 		out.Upserted++
 	}
 	// AskEmpty stays false: file-parse + sqlite only. Never live /device.

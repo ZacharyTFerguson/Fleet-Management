@@ -34,6 +34,8 @@ func digitSwapCandidates(odo int) []int {
 }
 
 // repairDigitSwap returns a swapped odo in band when the punch is flagged. Unflagged rows are never repaired.
+// Several swaps can sit in a wide 90mph band; pick the closest to the prior trusted odo so a
+// leading-digit permutation cannot become Last Reading.
 func repairDigitSwap(odo int, flagged bool, band Band) (int, bool) {
 	if !flagged {
 		return odo, false
@@ -41,10 +43,25 @@ func repairDigitSwap(odo int, flagged bool, band Band) (int, bool) {
 	if band.Contains(odo) {
 		return odo, false
 	}
+	best := 0
+	found := false
+	bestDist := 0
 	for _, cand := range digitSwapCandidates(odo) {
-		if band.Contains(cand) {
-			return cand, true
+		if !band.Contains(cand) {
+			continue
 		}
+		dist := cand - band.Low
+		if dist < 0 {
+			dist = -dist
+		}
+		if !found || dist < bestDist {
+			best = cand
+			bestDist = dist
+			found = true
+		}
+	}
+	if found {
+		return best, true
 	}
 	return odo, false
 }

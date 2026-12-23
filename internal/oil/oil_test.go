@@ -283,6 +283,53 @@ func TestDigitSwapOnlyWhenFlaggedAndInBand(t *testing.T) {
 	}
 }
 
+func TestRepairDigitSwapPicksClosestInBandNotFirstCandidate(t *testing.T) {
+	// Weekly fueling: trusted 13245, then unusual-Y 12345 four days later (2↔3
+	// transposition). The 90mph band is ~8600 miles wide, so a leading-digit
+	// swap 21345 is also in-band. Nested-loop first-wins would write 21345 as
+	// Last Reading (~8k too high). Closest in-band to the prior is 13245.
+	prior := 13245
+	band := ExpectedBand(prior, 96*time.Hour, nil)
+	if !band.Contains(21345) || !band.Contains(13245) {
+		t.Fatalf("fixture needs both swaps in-band, got %+v", band)
+	}
+	got, ok := repairDigitSwap(12345, true, band)
+	if !ok || got != 13245 {
+		t.Fatalf("repairDigitSwap(12345) = %d ok=%v, want 13245 (closest in-band to %d)", got, ok, prior)
+	}
+}
+
+func TestEvaluateHoldsDigitSwapDoesNotInflateLastReading(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
+	t1 := t0.Add(96 * time.Hour)
+	prior := fill(13245, 8, false, "VA1")
+	prior.ProviderTransactionTime = t0
+	bad := fill(12345, 8, true, "VA1")
+	bad.ProviderTransactionTime = t1
+	in := ComputeIn{
+		Nickname: "VA1",
+		Fills:    []model.Fill{prior, bad},
+		Devices:  []model.OneStepDevice{{FactoryID: "F1"}},
+		MilesSince: []model.DriveStopMiles{
+			{FactoryID: "F1", Since: t0, Miles: 400},
+			{FactoryID: "F1", Since: t1, Miles: 12},
+		},
+	}
+	out := EvaluateHolds(in)
+	if out.SkipWrite {
+		t.Fatalf("transposition should repair, holds %v", out.Holds)
+	}
+	if out.EnterpriseOdo == 21345 {
+		t.Fatalf("first digit-swap candidate 21345 became Last Reading anchor (reading %d)", out.Reading)
+	}
+	if out.EnterpriseOdo != 13245 {
+		t.Fatalf("enterprise odo %d, want repaired 13245 (not 12345 drop, not 21345 inflate)", out.EnterpriseOdo)
+	}
+	if out.Reading != 13257 {
+		t.Fatalf("reading %d, want 13245+12", out.Reading)
+	}
+}
+
 func TestCardMixVA15VA19(t *testing.T) {
 	in := ComputeIn{
 		Nickname: "VA19",

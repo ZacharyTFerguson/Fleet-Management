@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -215,5 +216,41 @@ func TestLiveSep6IngestLandsInSQLite(t *testing.T) {
 	}
 	if carA.LastOilMiles == nil || *carA.LastOilMiles != 119800 {
 		t.Fatalf("re-ingest moved last oil: %+v", carA.LastOilMiles)
+	}
+}
+
+// TestSyncEnterpriseDeclinedOilDoesNotMoveLastOil is the operator path:
+// a later brakes visit that records "Customer Declined Oil Change" (or a
+// Firestone surcharge-only line) must not advance cars.last_oil_*.
+func TestSyncEnterpriseDeclinedOilDoesNotMoveLastOil(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "declined-oil.sqlite")
+	st, err := store.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	a := &App{Cfg: config.Config{SQLitePath: dbPath}, Store: st}
+
+	shop := filepath.Join(t.TempDir(), "shop.csv")
+	body := `RO Created Date,RO Completed Date,RO ID,Vehicle,Odometer,Service Desc,Shop Name
+06/10/2026,06/10/2026,RO-OIL,27TESTA,100500.0,Full Synthetic Lube Oil Filter,Valvoline Instant Oil Change
+09/15/2026,09/15/2026,RO-BRAKES,27TESTA,104200.0,Front Brake Pads,Midas
+09/15/2026,09/15/2026,RO-BRAKES,27TESTA,104200.0,Customer Declined Oil Change,Midas
+09/20/2026,09/20/2026,RO-NONE,27TESTA,104500.0,NO OIL CHANGE AT THIS TIME,Valvoline Instant Oil Change
+09/22/2026,09/22/2026,RO-SUR,27TESTA,104800.0,Engine Oil & Filter Surcharge,Firestone
+`
+	if err := os.WriteFile(shop, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SyncEnterprise(ctx, testdata("enterprise", "fleetsummary.csv"), "", shop, ""); err != nil {
+		t.Fatal(err)
+	}
+	car, err := st.CarByEFleets(ctx, "27TESTA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if car.LastOilMiles == nil || *car.LastOilMiles != 100500 {
+		t.Fatalf("declined/surcharge RO moved last oil: %+v", car.LastOilMiles)
 	}
 }

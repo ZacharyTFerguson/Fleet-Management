@@ -433,6 +433,17 @@ func TestIsOilChangeService(t *testing.T) {
 	if IsOilChangeService("Wiper Blade") {
 		t.Fatal("wiper")
 	}
+	// Declined / not-performed oil lines still contain the "oil change" needle.
+	// A later brakes visit with this wording would otherwise advance last oil.
+	if IsOilChangeService("Customer Declined Oil Change") {
+		t.Fatal("declined oil change is not last oil")
+	}
+	if IsOilChangeService("NO OIL CHANGE AT THIS TIME") {
+		t.Fatal("no oil change at this time is not last oil")
+	}
+	if IsOilChangeService("Engine Oil & Filter Surcharge") {
+		t.Fatal("oil & filter surcharge is not last oil")
+	}
 }
 
 func TestDueAtNeverUsedAsWriteColumn(t *testing.T) {

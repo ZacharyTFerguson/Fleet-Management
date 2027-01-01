@@ -20,6 +20,8 @@ var oilNeedles = []string{
 }
 
 // oilExcludes are maintenance rows that mention oil but are not an oil change.
+// "oil & filter" / "oil change" needles also match declined work and Firestone
+// "Engine Oil & Filter Surcharge" (ampersand skips "oil filter surcharge").
 var oilExcludes = []string{
 	"oil pan",
 	"oil leak",
@@ -29,6 +31,10 @@ var oilExcludes = []string{
 	"drain plug",
 	"oil filter surcharge",
 	"oil surcharge",
+	"oil & filter surcharge",
+	"oil and filter surcharge",
+	"declined",
+	"no oil change",
 	"refrigerant oil",
 	"camshaft oil",
 	"oil temperature",

@@ -83,6 +83,28 @@ func TestParseShopROOilSeedAndNotOilPan(t *testing.T) {
 	}
 }
 
+func TestParseShopRODoesNotSeedDeclinedOilChange(t *testing.T) {
+	// "oil change" / "oil & filter" needles also match declined work and
+	// Firestone surcharge lines. A later brakes RO must not become last oil.
+	csv := `RO Created Date,RO Completed Date,RO ID,Vehicle,Odometer,Service Desc,Shop Name
+08/01/2026,08/01/2026,RO-OIL,27SEPA,119800.0,Engine Oil & Filter Change,Firestone
+09/15/2026,09/15/2026,RO-BRAKES,27SEPA,124200.0,Front Brake Pads,Midas
+09/15/2026,09/15/2026,RO-BRAKES,27SEPA,124200.0,Customer Declined Oil Change,Midas
+09/20/2026,09/20/2026,RO-NONE,27SEPA,124800.0,NO OIL CHANGE AT THIS TIME,Valvoline Instant Oil Change
+09/22/2026,09/22/2026,RO-SUR,27SEPA,125000.0,Engine Oil & Filter Surcharge,Firestone
+`
+	_, _, oils, err := ParseShopROs(strings.NewReader(csv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(oils) != 1 {
+		t.Fatalf("declined/surcharge ROs must not seed last oil, got %d: %+v", len(oils), oils)
+	}
+	if oils[0].Miles != 119800 || oils[0].EFleetsID != "27SEPA" {
+		t.Fatalf("want the engine oil RO, got %+v", oils[0])
+	}
+}
+
 func TestOpaquePDIID(t *testing.T) {
 	f, err := os.Open(testdata(t, "enterprise", "fleetsummary.csv"))
 	if err != nil {
